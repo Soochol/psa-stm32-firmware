@@ -3,6 +3,7 @@
 
 #include "uart.h"
 #include "quaternion_mahony.h"
+#include "perf_probe.h"
 
 /*******************************************/
 //	ESP COMMUNICATION CONSTANTS
@@ -74,6 +75,9 @@ uint32_t u32_ESP_Get_RxResync(void);
 void v_ESP_Send_InitStart();
 void v_ESP_Send_InitEnd();
 void v_ESP_Send_EvtModeChange(uint8_t u8_mode);
+#if PSA_PERF_PROBE
+void v_ESP_Send_EvtPerf(uint8_t u8_type, float f_irTemp);
+#endif
 void v_ESP_Send_Sensing(int16_t* pi16_imu_left, int16_t* pi16_imu_right,\
 						uint16_t u16_fsr_left, uint16_t u16_fsr_right,\
 						float f_tempOut, float f_tempIn, float f_tempIR,\

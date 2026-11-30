@@ -5,6 +5,7 @@
 #include "../../core/inc/vl53l0x_api.h"
 #include "i2c.h"
 #include "tim.h"
+#include "perf_probe.h"
 #include "uart.h"
 #include "lib_log.h"
 
@@ -752,6 +753,13 @@ e_COMM_STAT_t e_TOF_Ready(){
 		}
 #endif
 		LOG_INFO("TOF", "Ranging OK - READY");
+#if PSA_PERF_PROBE
+		{
+			uint32_t budgetUs = 0;
+			VL53L0X_Error budgetSt = VL53L0X_GetMeasurementTimingBudgetMicroSeconds(p_dev1, &budgetUs);
+			LOG_INFO("TOF", "timing budget=%lu us (st=%d)", (unsigned long)budgetUs, (int)budgetSt);
+		}
+#endif
 		e_tof_config = COMM_STAT_DONE;
 	}
 	return e_tof_config;
@@ -782,6 +790,7 @@ void v_TOF_Handler(){
 		status = VL53L0X_GetRangingMeasurementData(p_dev1, &tof1_meas);
 		if(status != VL53L0X_ERROR_NONE){tof_err++;}
 		VL53L0X_ClearInterruptMask(p_dev1, 0);
+		PERF_STMT(u32_perf_tofUpdateTick = u32_Tim_1msGet());	// poll time, not conversion-complete time
 
 		// === Stuck detection (with RangeStatus validation) ===
 		{

@@ -3,6 +3,7 @@
 #include "i2c.h"
 #include "i2c4_diag.h"
 #include "tim.h"
+#include "perf_probe.h"
 #include "mode.h"
 #include "comm_esp.h"   // for v_ESP_Send_Error
 #include "stdio.h"
@@ -558,6 +559,7 @@ void v_Temp_IR_Data_Handler(){
 			}
 		}
 		f_ir_temp_maxTemp = max_temp;
+		PERF_STMT(u32_perf_irUpdateTick = u32_Tim_1msGet());
 		timItv = 62;
 		v_I2C4_Diag_FrameGood();
 		u32_tempIR_ErrCnt = 0;

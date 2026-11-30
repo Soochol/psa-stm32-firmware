@@ -80,6 +80,9 @@ typedef enum {
     ESP_CMD_EVT_WARN=0x83,
 	ESP_CMD_EVT_LOG_ERR=0x84,	//SD logging spec 6.7
 	ESP_CMD_EVT_POWER=0x85,	// DATA: operation(0 sleep/1 wake), token(LE16)
+#if PSA_PERF_PROBE
+	ESP_CMD_EVT_PERF=0x86,	// perf build only: type u8, tickMs u32 BE, irTempCenti i16 BE
+#endif
 	//ERROR
 	ESP_CMD_ERR=0x90,
 } e_ESP_CMD_t;
@@ -1055,6 +1058,39 @@ void v_ESP_Send_EvtModeChange(uint8_t u8_mode){
 	b_ESP_Transmit(ESP_DIR_REQ, ESP_CMD_EVT_MODE, &u8_mode, 1);
 }
 
+#if PSA_PERF_PROBE
+volatile uint32_t u32_perf_imuCycleStartTick;
+volatile uint32_t u32_perf_imuUpdateTick;
+volatile uint32_t u32_perf_tofUpdateTick;
+volatile uint32_t u32_perf_irUpdateTick;
+
+/*
+ * brief	: perf event (stm -> esp), perf build only. Sent like evtMode: one
+ *			  b_ESP_Transmit, no ACK wait and no retry (the ACK is dropped by
+ *			  v_ESP_RxAck's default path).
+ * param
+ * - u8_type	: PERF_EVT_*
+ * - f_irTemp	: IR temperature used by the decision, deg C
+ */
+void v_ESP_Send_EvtPerf(uint8_t u8_type, float f_irTemp){
+	uint32_t tick = u32_Tim_1msGet();
+	float c = f_irTemp * 100.0f;
+	if(isnan(c)) c = 0.0f;
+	if(c > 32767.0f) c = 32767.0f;
+	if(c < -32768.0f) c = -32768.0f;
+	int16_t centi = (int16_t)c;
+	uint8_t data[7];
+	data[0] = u8_type;
+	data[1] = (uint8_t)(tick >> 24);
+	data[2] = (uint8_t)(tick >> 16);
+	data[3] = (uint8_t)(tick >> 8);
+	data[4] = (uint8_t)tick;
+	data[5] = (uint8_t)((uint16_t)centi >> 8);
+	data[6] = (uint8_t)((uint16_t)centi & 0xFF);
+	b_ESP_Transmit(ESP_DIR_REQ, ESP_CMD_EVT_PERF, data, sizeof(data));
+}
+#endif
+
 void v_ESP_Send_Sensing(int16_t* pi16_imu_left, int16_t* pi16_imu_right,\
 						uint16_t u16_fsr_left, uint16_t u16_fsr_right,\
 						float f_tempOut, float f_tempIn, float f_tempIR,\
@@ -1192,6 +1228,25 @@ void v_ESP_Send_Sensing(int16_t* pi16_imu_left, int16_t* pi16_imu_right,\
 	data[cnt++] = (uint8_t)(u32_seq >> 16);
 	data[cnt++] = (uint8_t)(u32_seq >> 8);
 	data[cnt++] = (uint8_t)(u32_seq);
+
+#if PSA_PERF_PROBE
+	// ===== PERF BLOCK (20 bytes, big-endian) — perf contract v1 section 1 =====
+	{
+		const uint32_t perf[5] = {
+			u32_Tim_1msGet(),			// statTickMs: the snapshot is taken here
+			u32_perf_imuCycleStartTick,
+			u32_perf_imuUpdateTick,
+			u32_perf_tofUpdateTick,
+			u32_perf_irUpdateTick,
+		};
+		for(int i = 0; i < 5; i++){
+			data[cnt++] = (uint8_t)(perf[i] >> 24);
+			data[cnt++] = (uint8_t)(perf[i] >> 16);
+			data[cnt++] = (uint8_t)(perf[i] >> 8);
+			data[cnt++] = (uint8_t)(perf[i]);
+		}
+	}
+#endif
 
 	bool b_txOk = b_ESP_Transmit(ESP_DIR_REQ, ESP_CMD_STAT, data, cnt);
 
