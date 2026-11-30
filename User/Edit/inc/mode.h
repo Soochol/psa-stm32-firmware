@@ -2,6 +2,7 @@
 #define __JH_MODE_H
 
 #include "lib_def.h"
+#include "sensor_only.h"
 
 //Module Enabled
 #define MODE_IMU_USED		1	//IMU

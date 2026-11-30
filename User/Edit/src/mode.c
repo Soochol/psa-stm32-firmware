@@ -118,6 +118,14 @@ void v_Mode_SetInit(e_modeID_t e_id){
 void v_Mode_SetNext(e_modeID_t e_id){
 	x_modeWORK_t* px_work = &x_modeWork;
 
+#if PSA_SENSOR_ONLY
+	// One gate for every source: ESP ctrlMode, SW1+SW2, IMU tilt.
+	if(e_id == modeFORCE_UP || e_id == modeFORCE_ON || e_id == modeFORCE_DOWN){
+		LOG_WARN("MODE", "[SENSOR-ONLY] mode %d blocked", e_id);
+		return;
+	}
+#endif
+
 	// Debug logging for modeOFF transitions
 	if(e_id == modeOFF){
 		LOG_INFO("MODE", "Transition to modeOFF from mode=%d", px_work->guide.e_curr);
@@ -960,7 +968,9 @@ static void v_Mode_Heater_PID_Init(){
 static float f_Mode_Heater_PID_Handler(float f_tempTarget){
 	static uint32_t timRef;
 	float temp = f_IR_Temp_Get();
-	if(i_Mode_Is_Heater_Suspend()){
+	// Sensor-only has no IR feedback, so the heater is never driven. This is
+	// the only path that writes a non-zero heater PWM (jig TEST included).
+	if(PSA_SENSOR_ONLY || i_Mode_Is_Heater_Suspend()){
 		v_Mode_Heater_Off();
 	}
 	else{
@@ -1288,7 +1298,9 @@ void v_Mode_Sensing_Handler(){
 	v_IMU_Handler();
 #endif
 	v_FSR_Data_Handler();
-	v_Temp_InOut_Handler();
+	// Sensor-only: no AS6221 is fitted, and the driver would otherwise retry
+	// I2C1 recovery forever waiting for it.
+	if(!PSA_SENSOR_ONLY){v_Temp_InOut_Handler();}
 	v_Temp_IR_Data_Handler();
 	v_TOF_Handler();
 
@@ -1438,6 +1450,15 @@ static void v_Mode_Booting(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 		}
 		if(ready_mask != modeCONFIG_CPLT){
 			e_COMM_STAT_t ret = COMM_STAT_OK;
+#if PSA_SENSOR_ONLY
+			// Not fitted, so never probed: their drivers stay unconfigured and
+			// idle, and the boot timeout cannot flag them. TEMP_OUT has to be
+			// set here too, because TOF and IR are only probed after it.
+			if(!(ready_mask & modeCONFIG_TOF)){
+				ready_mask |= modeCONFIG_TEMP_OUT | modeCONFIG_TOF | modeCONFIG_IR_TEMP;
+				SEGGER_RTT_printf(0, "[B]SO skip TMP/TOF/IR m=0x%02X\r\n", ready_mask);
+			}
+#endif
 #if MODE_IMU_USED
 			if(!(ready_mask & modeCONFIG_IMU)){
 				// Probe IMU devices ONCE before initialization
@@ -2812,7 +2833,7 @@ void v_Mode_Handler(){
 	v_IMU_Tout_Handler();
 #endif
 	v_Codec_Tout_Handler();
-	v_Temp_InOut_Tout_Handler();
+	if(!PSA_SENSOR_ONLY){v_Temp_InOut_Tout_Handler();}
 	v_Temp_IR_Tout_Handler();
 	v_ESP_Tout_Handler();
 #if MODE_IMU_USED
