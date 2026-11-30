@@ -51,10 +51,12 @@ on entry): if both conditions hit in the same pass only the timeout is reported.
   and the To calculation; it is not the sensor's exposure time.
 - `imuUpdateTickMs - imuCycleStartTickMs` includes I2C retries and the 5 ms back-off
   (`timItv += 5`) when a read is not ready.
-- HEATER_ON can lag the true start of heating by up to the PID period
-  (`MODE_HEATER_PID_UPDATE_ITV`, 100 ms): the PWM is only written on that boundary. If the
-  IR temperature is already at/above target on entry no PWM is written and no HEATER_ON is
-  sent.
+- HEATER_ON is the tick the first non-zero PWM is written, i.e. the real start of heating.
+  Because the PID only writes PWM on its 100 ms boundary (`MODE_HEATER_PID_UPDATE_ITV`,
+  `timRef` is not reset on FORCE_UP entry), heating itself starts up to 100 ms after
+  FORCE_UP entry. That wait is real control latency and is counted in RD-W3, not a
+  measurement error. If the IR temperature is already at/above target on entry no PWM is
+  written and no HEATER_ON is sent.
 - The 88 B STAT frame is 24 B larger than the normal one; TX-ring headroom was not
   re-tuned (`ESP_BF_TX_RESERVE` 256 still covers a largest frame + STAT + ACKs).
 - ToF timing budget: this driver never calls `SetMeasurementTimingBudget...`, so the
