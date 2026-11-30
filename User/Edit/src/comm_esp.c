@@ -1229,9 +1229,12 @@ void v_ESP_Tout_Handler(){
 
 
 void v_ESP_Send_Error(uint16_t u16_error){
-	uint8_t error[4];
-	error[0] = u16_error >> 8;
-	error[1] = u16_error;	//fixed ->
+	// Little-endian, as the UART spec (0x90 error_mask) and the ESP32 parser
+	// read it. This used to send the high byte first, so the ESP32 logged a
+	// byte-swapped mask: ToF 0x0040 as 0x4000, IR 0x0001 as FSR 0x0100.
+	uint8_t error[2];
+	error[0] = (uint8_t)u16_error;
+	error[1] = (uint8_t)(u16_error >> 8);
 	b_ESP_Transmit(ESP_DIR_REQ, ESP_CMD_ERR, error, 2);
 }
 
