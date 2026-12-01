@@ -10,13 +10,19 @@
 // The wire field is 16 B ASCII with 0x00 padding, and all-zero is reserved by
 // the spec for "unknown" -- so this string must never be empty.
 #include "sensor_only.h"
+#include "fast_sensors.h"
 
 #define STM_FW_BASE_VERSION	"1.0.1-dev"
 
 // The sensor-only image is told apart on the wire by a -so suffix, matching
-// the ESP32 sensor-only build (E:1.0.0-so).
-#if PSA_SENSOR_ONLY
+// the ESP32 sensor-only build (E:1.0.0-so). The fast sensing image carries -fs
+// so the PC can tell ToF/IR update faster than the 10 Hz STAT stream.
+#if PSA_SENSOR_ONLY && PSA_FAST_SENSORS
+#error "PSA_SENSOR_ONLY and PSA_FAST_SENSORS are exclusive"
+#elif PSA_SENSOR_ONLY
 #define STM_FW_VERSION		STM_FW_BASE_VERSION "-so"
+#elif PSA_FAST_SENSORS
+#define STM_FW_VERSION		STM_FW_BASE_VERSION "-fs"
 #else
 #define STM_FW_VERSION		STM_FW_BASE_VERSION
 #endif
