@@ -176,6 +176,17 @@ typedef enum {
 } e_MLX90640_CTRL_IR_REFRESH_RATE_t;
 
 #define  TA_SHIFT 8 //Default shift for MLX90640 in open air
+#include "fast_sensors.h"
+#if PSA_FAST_SENSORS
+// 32 Hz: one subpage every 31.25 ms, so the temperature (computed after both
+// subpages) updates every ~62 ms. A subpage read (~20 ms on the 400 kHz I2C4
+// DMA path) still fits inside the subpage period.
+#define IR_REFRESH_RATE     MLX90640_CTRL_IR_REFRESH_RATE_32HZ
+#define IR_SUBPAGE_ITV_MS   31
+#else
+#define IR_REFRESH_RATE     MLX90640_CTRL_IR_REFRESH_RATE_16HZ
+#define IR_SUBPAGE_ITV_MS   62
+#endif
 
 
 paramsMLX90640 mlx90640;
@@ -235,7 +246,7 @@ void v_IR_TEMP_Test(){
 		}
 	}
 	if(config == false){
-		MLX90640_SetRefreshRate(ADDR_IR_TEMP, MLX90640_CTRL_IR_REFRESH_RATE_16HZ);
+		MLX90640_SetRefreshRate(ADDR_IR_TEMP, IR_REFRESH_RATE);
 		MLX90640_SetChessMode(ADDR_IR_TEMP);
 		status = MLX90640_DumpEE(ADDR_IR_TEMP, eeMLX90640);
 		if(status != 0){
@@ -259,7 +270,7 @@ void v_TempIR_Deinit(){
 e_COMM_STAT_t e_IR_Temp_Ready(){
 	if(e_tempIR_config == COMM_STAT_READY){
 		v_I2C4_Diag_Event(IRD_INIT_RATE, 0);
-		if(MLX90640_SetRefreshRate(ADDR_IR_TEMP, MLX90640_CTRL_IR_REFRESH_RATE_16HZ) != MLX90640_NO_ERROR){
+		if(MLX90640_SetRefreshRate(ADDR_IR_TEMP, IR_REFRESH_RATE) != MLX90640_NO_ERROR){
 			v_I2C4_Diag_Event(IRD_INIT_FAIL, -1);
 			return e_tempIR_config = COMM_STAT_ERR;
 		}
@@ -497,7 +508,7 @@ void v_Temp_IR_Data_Handler(){
 		//overwrite enable
 		wr = MLX90640_INIT_STATUS_VALUE;
 		if(i_Temp_IR_Write_DMA(ADDR_IR_TEMP, MLX90640_STATUS_REG, &wr, 1) == COMM_STAT_OK){
-			if(subpage == 0){timItv = 62;}	//wait next subpage	//time interval sample rate
+			if(subpage == 0){timItv = IR_SUBPAGE_ITV_MS;}	//wait next subpage	//time interval sample rate
 			else			{order++;}
 		}
 		break;
@@ -513,7 +524,7 @@ void v_Temp_IR_Data_Handler(){
 				read = 0;
 			}
 			else{
-				timItv = 62;	//return
+				timItv = IR_SUBPAGE_ITV_MS;	//return
 				if(u32_tempIR_ErrCnt == 0){v_I2C4_Diag_Event(IRD_BAD_AUX, -MLX90640_FRAME_DATA_ERROR);}
 				u32_tempIR_ErrCnt++;
 			}
@@ -533,7 +544,7 @@ void v_Temp_IR_Data_Handler(){
 				order++;
 			}
 			else{
-				timItv = 62;
+				timItv = IR_SUBPAGE_ITV_MS;
 				if(u32_tempIR_ErrCnt == 0){v_I2C4_Diag_Event(IRD_BAD_FRAME, -MLX90640_FRAME_DATA_ERROR);}
 				u32_tempIR_ErrCnt++;
 			}
@@ -560,7 +571,7 @@ void v_Temp_IR_Data_Handler(){
 		}
 		f_ir_temp_maxTemp = max_temp;
 		PERF_STMT(u32_perf_irUpdateTick = u32_Tim_1msGet());
-		timItv = 62;
+		timItv = IR_SUBPAGE_ITV_MS;
 		v_I2C4_Diag_FrameGood();
 		u32_tempIR_ErrCnt = 0;
 		if(u8_ir_i2c4_retry_cnt) u8_ir_i2c4_retry_cnt = 0;
