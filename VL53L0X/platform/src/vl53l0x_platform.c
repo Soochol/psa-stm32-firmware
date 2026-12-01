@@ -6,6 +6,7 @@
 #include "i2c.h"
 #include "tim.h"
 #include "perf_probe.h"
+#include "fast_sensors.h"
 #include "uart.h"
 #include "lib_log.h"
 
@@ -479,13 +480,28 @@ VL53L0X_DeviceInfo_t tof_info1, tof_info2;
 
 uint32_t tof_err;
 
+#if PSA_FAST_SENSORS
+// Back-to-back ranging at the minimum budget, polled every 5 ms: a new distance
+// every ~22 ms. Poll counts no longer match the ranging rate, so the stuck and
+// not-ready faults are time based and keep their 5 s windows.
+#define TOF_TIMING_BUDGET_US     20000  // VL53L0X minimum (ST "high speed")
+#define TOF_POLL_ITV_MS          5
+#define TOF_STUCK_MS             5000   // same valid reading (or 0 mm) this long
+#define TOF_NOT_READY_MS         5000   // no new measurement this long
+#else
+#define TOF_POLL_ITV_MS          100
 #define TOF_STUCK_THRESHOLD      50  // 50 x 100ms = 5s
 #define TOF_NOT_READY_THRESHOLD  50  // 50 x 100ms = 5s
+#endif
 
 static uint32_t u32_tof_prev_val;   // prev measurement (mm<<8 | frac)
 static uint8_t  u8_tof_stuck_cnt;   // consecutive same-value counter
 static uint8_t  u8_tof_stuck;       // stuck detected flag
 static uint8_t  u8_tof_not_ready_cnt; // consecutive data-not-ready counter
+#if PSA_FAST_SENSORS
+static uint32_t u32_tof_stuck_since;  // tick the repeating reading began (valid while stuck_cnt > 0)
+static uint32_t u32_tof_last_ready;   // tick of the last new measurement
+#endif
 
 
 int i_TOF_Init(VL53L0X_DEV dev, VL53L0X_Version_t* ver, VL53L0X_DeviceInfo_t* info){
@@ -590,8 +606,13 @@ int i_TOF_RangingTest_Cont(VL53L0X_DEV dev){
 	if(VL53L0X_StaticInit(dev) != VL53L0X_ERROR_NONE){return -1;}
 	if(VL53L0X_PerformRefCalibration(dev, &VhvSettings, &phaseCal) != VL53L0X_ERROR_NONE){return -1;}
 	if(VL53L0X_PerformRefSpadManagement(dev, &refSpadCount, &isAperture) != VL53L0X_ERROR_NONE){return -1;}
+#if PSA_FAST_SENSORS
+	if(VL53L0X_SetMeasurementTimingBudgetMicroSeconds(dev, TOF_TIMING_BUDGET_US) != VL53L0X_ERROR_NONE){return -1;}
+	if(VL53L0X_SetDeviceMode(dev, VL53L0X_DEVICEMODE_CONTINUOUS_RANGING) != VL53L0X_ERROR_NONE){return -1;}
+#else
 	if(VL53L0X_SetDeviceMode(dev, VL53L0X_DEVICEMODE_CONTINUOUS_TIMED_RANGING) != VL53L0X_ERROR_NONE){return -1;}
 	if(VL53L0X_SetInterMeasurementPeriodMilliSeconds(dev, 100) != VL53L0X_ERROR_NONE){return -1;}
+#endif
 	if(VL53L0X_StartMeasurement(dev) != VL53L0X_ERROR_NONE){return -1;}
 	return 0;
 }
@@ -772,8 +793,11 @@ void v_TOF_Handler(){
 	static uint32_t timRef;
 	static uint32_t logRef;
 	if(e_tof_config != COMM_STAT_DONE){return;}
-	if(!_b_Tim_Is_OVR(u32_Tim_1msGet(), timRef, 100)){return;}
+	if(!_b_Tim_Is_OVR(u32_Tim_1msGet(), timRef, TOF_POLL_ITV_MS)){return;}
 	timRef = u32_Tim_1msGet();
+#if PSA_FAST_SENSORS
+	if(u32_tof_last_ready == 0){u32_tof_last_ready = timRef;}
+#endif
 
 	int status;
 #if TOF_SINGLE
@@ -787,6 +811,9 @@ void v_TOF_Handler(){
 	if(status != VL53L0X_ERROR_NONE){tof_err++;}
 	if(tof_ready1 == 1){
 		u8_tof_not_ready_cnt = 0;
+#if PSA_FAST_SENSORS
+		u32_tof_last_ready = u32_Tim_1msGet();
+#endif
 		status = VL53L0X_GetRangingMeasurementData(p_dev1, &tof1_meas);
 		if(status != VL53L0X_ERROR_NONE){tof_err++;}
 		VL53L0X_ClearInterruptMask(p_dev1, 0);
@@ -801,9 +828,15 @@ void v_TOF_Handler(){
 
 			if(rs == 0 && mm == 0){
 				// 0mm with "valid" status = sensor fault
+#if PSA_FAST_SENSORS
+				if(u8_tof_stuck_cnt == 0) u32_tof_stuck_since = u32_tof_last_ready;
+#endif
 				if(u8_tof_stuck_cnt < 255) u8_tof_stuck_cnt++;
 			} else if(rs == 0 && val == u32_tof_prev_val){
 				// Same valid reading repeating
+#if PSA_FAST_SENSORS
+				if(u8_tof_stuck_cnt == 0) u32_tof_stuck_since = u32_tof_last_ready;
+#endif
 				if(u8_tof_stuck_cnt < 255) u8_tof_stuck_cnt++;
 			} else if(rs != 0){
 				// Measurement error (no target, sigma fail, etc.) — not stuck
@@ -813,16 +846,28 @@ void v_TOF_Handler(){
 			}
 			u32_tof_prev_val = val;
 
+#if PSA_FAST_SENSORS
+			if(u8_tof_stuck_cnt && (uint32_t)(u32_tof_last_ready - u32_tof_stuck_since) >= TOF_STUCK_MS){
+				u8_tof_stuck = 1;
+			}
+#else
 			if(u8_tof_stuck_cnt >= TOF_STUCK_THRESHOLD){
 				u8_tof_stuck = 1;
 			}
+#endif
 		}
 	} else {
 		// data-not-ready timeout: sensor dead / I2C hung
 		if(u8_tof_not_ready_cnt < 255) u8_tof_not_ready_cnt++;
+#if PSA_FAST_SENSORS
+		if((uint32_t)(u32_Tim_1msGet() - u32_tof_last_ready) >= TOF_NOT_READY_MS){
+			u8_tof_stuck = 1;
+		}
+#else
 		if(u8_tof_not_ready_cnt >= TOF_NOT_READY_THRESHOLD){
 			u8_tof_stuck = 1;
 		}
+#endif
 	}
 #endif
 
@@ -858,6 +903,10 @@ void v_TOF_Clear_Stuck(void){
 	u8_tof_stuck_cnt = 0;
 	u32_tof_prev_val = 0;
 	u8_tof_not_ready_cnt = 0;
+#if PSA_FAST_SENSORS
+	u32_tof_stuck_since = 0;
+	u32_tof_last_ready = 0;
+#endif
 	tof_err = 0;
 }
 
