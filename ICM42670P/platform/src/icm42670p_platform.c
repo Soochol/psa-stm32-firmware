@@ -4,6 +4,7 @@
 #include "stdio.h"
 #include "math.h"
 #include "tim.h"
+#include "perf_probe.h"
 #include "i2c.h"
 //#include "quaternion_mahony.h"
 #include "mode.h"
@@ -1969,6 +1970,8 @@ void v_IMU_Handler(){
 			if(imu_evt_right){
 				LOG_INFO("IMU", "EVT R=0x%02X", imu_evt_right);
 			}
+			// perf probe: this cycle began at timRef; both decodes are done.
+			PERF_STMT(u32_perf_imuCycleStartTick = timRef; u32_perf_imuUpdateTick = u32_Tim_1msGet());
 			timItv = 10;
 			mask = 0x00;
 		}

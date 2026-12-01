@@ -965,6 +965,13 @@ static void v_Mode_Heater_PID_Init(){
 }
 
 
+#if PSA_PERF_PROBE
+// Armed on every FORCE_UP entry; the first non-zero PID PWM sends HEATER_ON.
+static bool b_perf_heaterOnPending;
+// FU_TARGET_REACHED / FU_TIMEOUT go out once per FORCE_UP.
+static bool b_perf_fuExitSent;
+#endif
+
 static float f_Mode_Heater_PID_Handler(float f_tempTarget){
 	static uint32_t timRef;
 	float temp = f_IR_Temp_Get();
@@ -982,6 +989,12 @@ static float f_Mode_Heater_PID_Handler(float f_tempTarget){
 			output = PIDController_Update(&x_currPID, f_tempTarget, temp);
 			pidPWM = output;
 			v_TIM2_Ch1_Out((uint16_t)output);
+#if PSA_PERF_PROBE
+			if(b_perf_heaterOnPending && (uint16_t)output > 0){
+				b_perf_heaterOnPending = false;
+				v_ESP_Send_EvtPerf(PERF_EVT_HEATER_ON, temp);
+			}
+#endif
 		}
 	}
 	return temp;
@@ -1857,6 +1870,10 @@ static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 			px_pub->i_tempRenew = 1;
 			//mode change to esp
 			v_ESP_Send_EvtModeChange(ESP_EVT_MODE_FORCE_UP);
+#if PSA_PERF_PROBE
+			b_perf_heaterOnPending = true;
+			b_perf_fuExitSent = false;
+#endif
 			//temperature keep
 			v_Mode_CoolFan_Disable();
 		}
@@ -1876,6 +1893,12 @@ static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 			LOG_INFO("FORCE", "UP timeout ir=%d.%d set=%d.%d after %ums -> ON",
 					ir/10, ir%10 < 0 ? -(ir%10) : ir%10,
 					set/10, set%10, ms);
+#if PSA_PERF_PROBE
+			if(!b_perf_fuExitSent){
+				b_perf_fuExitSent = true;
+				v_ESP_Send_EvtPerf(PERF_EVT_FU_TIMEOUT, f_IR_Temp_Get());
+			}
+#endif
 			v_Mode_SetNext(modeFORCE_ON);
 		}
 
@@ -1884,6 +1907,12 @@ static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 			LOG_INFO("FORCE", "UP reached ir=%d.%d set=%d.%d in %ums -> ON",
 					ir/10, ir%10 < 0 ? -(ir%10) : ir%10,
 					set/10, set%10, ms);
+#if PSA_PERF_PROBE
+			if(!b_perf_fuExitSent){
+				b_perf_fuExitSent = true;
+				v_ESP_Send_EvtPerf(PERF_EVT_FU_TARGET_REACHED, f_IR_Temp_Get());
+			}
+#endif
 			v_Mode_Heater_Off();
 			v_Mode_SetNext(modeFORCE_ON);
 		}
@@ -1892,6 +1921,9 @@ static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 		}
 	}
 	else if(px_work->cr.bit.b1_off){
+#if PSA_PERF_PROBE
+		b_perf_heaterOnPending = false;
+#endif
 		if(px_work->guide.e_next != modeFORCE_ON){
 			//i_MP3_ForceStop(); // allow audio to finish during mode transition
 		}
