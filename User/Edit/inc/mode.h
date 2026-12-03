@@ -328,9 +328,20 @@ void v_Mode_BlowFan_Disable();
 #define MODE_HEATER_PID_COEF_P	100.0f
 #define MODE_HEATER_PID_COEF_I	5.0f
 #define MODE_HEATER_PID_COEF_D	0.1f
+// Heater duty ceiling, out of the 0..1000 PWM range. The A20 build has 1.5x the
+// SMA springs, so a full-duty heater draws about 1.5x the current of the earlier
+// build; capping at 1000/1.5 brings the average current back to that level. The
+// integrator ceiling keeps the same 0.9 ratio so it cannot wind up past the cap.
+// A cap lengthens the FORCE_UP ramp (accepted: a ramp that runs out the
+// FORCE_UP timeout moves on to FORCE_ON short of the setpoint).
+#ifdef PSA_A20
+#define MODE_HEATER_PID_COEF_MAX	667
+#define MODE_HEATER_PID_COEF_MAX_INT	600	//integral
+#else
 #define MODE_HEATER_PID_COEF_MAX	1000
-#define MODE_HEATER_PID_COEF_MIN	0
 #define MODE_HEATER_PID_COEF_MAX_INT	900	//integral
+#endif
+#define MODE_HEATER_PID_COEF_MIN	0
 #define MODE_HEATER_PID_COEF_MIN_INT	-500//integral
 
 /////////////////////////////////
