@@ -23,10 +23,6 @@
 #define STM_FW_VERSION		STM_FW_BASE_VERSION "-so"
 #elif PSA_FAST_SENSORS
 #define STM_FW_VERSION		STM_FW_BASE_VERSION "-fs"
-// The A20 image (1.5x springs, heater duty capped) carries -a20, matching the
-// ESP32 esp32_a20 build.
-#elif defined(PSA_A20)
-#define STM_FW_VERSION		STM_FW_BASE_VERSION "-a20"
 #else
 #define STM_FW_VERSION		STM_FW_BASE_VERSION
 #endif
