@@ -99,6 +99,14 @@
 #define MODE_TOUT_FORCE_DOWN	30	//10s -> 30s
 #define MODE_TOUT_WAITING		300	//
 
+// When FORCE_UP runs out of time below the setpoint, FORCE_ON holds the
+// temperature FORCE_UP reached instead of climbing on to the setpoint. The
+// high-duty ramp then never lasts longer than the FORCE_UP timeout. 0 restores
+// the old behaviour (FORCE_ON always regulates to the setpoint).
+#ifndef MODE_FORCE_ON_HOLD_REACHED
+#define MODE_FORCE_ON_HOLD_REACHED	1
+#endif
+
 //ForceDown CoolFan start delay	(unit : 100ms)
 #define MODE_FORCE_DOWN_COOL_DELAY_INIT	15	//
 #define MODE_FORCE_DOWN_COOL_DELAY_MAX	100	//unit : 100ms
