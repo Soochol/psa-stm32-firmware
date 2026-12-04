@@ -1850,6 +1850,17 @@ static void v_Mode_ForceUp_Led(uint16_t u16_toggle){
 	}
 }
 
+// FORCE_ON hold target, set as FORCE_UP exits: negative = the setpoint (the ramp
+// reached it, or FORCE_ON was entered some other way), otherwise the IR reading at
+// the FORCE_UP timeout. See MODE_FORCE_ON_HOLD_REACHED.
+static float f_forceOnHold = -1.0f;
+
+// Never above the live setpoint, so lowering FU during FORCE_ON still takes effect.
+static float f_Mode_ForceOn_Target(void){
+	float set = f_Mode_Get_Temp_ForceUp();
+	return (f_forceOnHold >= 0.0f && f_forceOnHold < set) ? f_forceOnHold : set;
+}
+
 static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* px_pub){
 	if(e_id != px_work->guide.e_curr){return;}
 	static uint32_t tout;
@@ -1868,6 +1879,7 @@ static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 			ledToggle = 0;
 			//temperature condition renew
 			px_pub->i_tempRenew = 1;
+			f_forceOnHold = -1.0f;
 			//mode change to esp
 			v_ESP_Send_EvtModeChange(ESP_EVT_MODE_FORCE_UP);
 #if PSA_PERF_PROBE
@@ -1899,6 +1911,12 @@ static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 				v_ESP_Send_EvtPerf(PERF_EVT_FU_TIMEOUT, f_IR_Temp_Get());
 			}
 #endif
+#if MODE_FORCE_ON_HOLD_REACHED
+			{
+				float f_ir = f_IR_Temp_Get();
+				if(f_ir == f_ir && f_ir > 0.0f){f_forceOnHold = f_ir;}	// NaN/no reading: keep the setpoint
+			}
+#endif
 			v_Mode_SetNext(modeFORCE_ON);
 		}
 
@@ -1913,6 +1931,7 @@ static void v_Mode_ForceUp(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 				v_ESP_Send_EvtPerf(PERF_EVT_FU_TARGET_REACHED, f_IR_Temp_Get());
 			}
 #endif
+			f_forceOnHold = -1.0f;	// reached: hold the setpoint
 			v_Mode_Heater_Off();
 			v_Mode_SetNext(modeFORCE_ON);
 		}
@@ -1965,7 +1984,12 @@ static void v_Mode_ForceOn(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 		px_work->cr.bit.b1_upd = 0;
 
 		if(px_work->cr.bit.b1_on){
-			LOG_INFO("FORCE", "ON enter tout=%us", (unsigned)u32_Mode_Get_ForceOn_Tout());
+			if(px_work->guide.e_prev != modeFORCE_UP){f_forceOnHold = -1.0f;}
+			{
+				int hold = (int)(f_Mode_ForceOn_Target() * 10);
+				LOG_INFO("FORCE", "ON enter tout=%us hold=%d.%d",
+						(unsigned)u32_Mode_Get_ForceOn_Tout(), hold/10, hold%10 < 0 ? -(hold%10) : hold%10);
+			}
 			//timeout
 			px_pub->u32_timToutRef = u32_Tim_1msGet();
 			tout = u32_Mode_Get_ForceOn_Tout() * MODE_TOUT_TO_MS_MULT;
@@ -1997,12 +2021,13 @@ static void v_Mode_ForceOn(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 			}
 		}
 		else{
-			int temp = i_Mode_Is_TempHeater_Over(&px_pub->i_tempRenew, f_Mode_Get_Temp_ForceUp());
+			float target = f_Mode_ForceOn_Target();
+			int temp = i_Mode_Is_TempHeater_Over(&px_pub->i_tempRenew, target);
 			if(temp > 0){
 				v_Mode_Heater_Off();
 			}
 			else if(temp < 0){
-				f_Mode_Heater_PID_Handler(f_Mode_Get_Temp_ForceUp());
+				f_Mode_Heater_PID_Handler(target);
 			}
 #if !MODE_MP3_PLAYING
 			if(i_Mode_Get_MP3_Play()){
