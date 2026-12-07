@@ -164,15 +164,23 @@ evtInitResult 수신 → reqFwStatus.bootResult ∈ {APPLIED, CURRENT} 확인, r
 ## 6. 처음 설치 (유선, 보드마다 한 번)
 
 기존 보드는 앱이 0x08000000에 있고 부트로더가 없다. **이 브랜치 이후의 앱은 부트로더 없이는
-시작하지 않는다.** ST-Link로 한 번 설치한다:
+시작하지 않는다.** 그래서 보드마다 처음 한 번은 부트로더와 앱을 함께 굽는다.
 
-```
-pio run -e stm32_bootloader -t upload     # 섹터 0
-pio run -e stm32_release   -t upload      # 섹터 1~6 (ELF 주소대로 들어간다)
-```
+앱 env를 빌드할 때마다 `.pio/build/<env>/full_0x08000000.bin`(부트로더 + 앱)이 함께 생긴다.
+부트로더는 이때 `stm32_bootloader` env로 따로 빌드된다 (바뀐 것이 없으면 1초 남짓).
 
-또는 한 파일로: `python3 build-tools/fw_pack.py merge .pio/build/stm32_bootloader/firmware.bin .pio/build/stm32_release/firmware.bin full.bin`
-→ `full.bin`을 0x08000000에 굽는다 (STM32CubeProgrammer 등).
+| 하고 싶은 것 | VS Code (PlatformIO 사이드바) | 터미널 |
+|---|---|---|
+| 부트로더 + 앱 굽기 (처음, 또는 언제든) | `<env>` → Custom → **Upload Full** | `pio run -e stm32_debug -t upload_full` |
+| 앱만 굽기 (부트로더가 이미 있을 때) | `<env>` → General → Upload | `pio run -e stm32_debug -t upload` |
+
+Upload Full은 PlatformIO의 Upload와 같은 OpenOCD 설정으로 `full_0x08000000.bin`을 0x08000000에
+굽는다. 섹터 0~5만 지우고 설정 섹터 7은 남긴다. 보드 없이 명령만 확인하려면
+`PSA_UPLOAD_FULL_PRINT=1`을 설정하고 실행한다. 다른 도구(STM32CubeProgrammer 등)로 구울 때도 같은
+파일을 0x08000000에 쓰면 된다 (Full chip erase는 설정까지 지우므로 쓰지 않는다).
+
+업로드 로그 첫머리의 `pc:` 값은 업로드 직전 섹터 0에 무엇이 있었는지 보여 준다: 부트로더면
+`0x08000c90` 근처, 그 밖(예: `0x08002da4`)이면 이전 앱이다 — 그때 앱만 올리면 부팅하지 않으므로 Upload Full을 쓴다.
 
 이후 앱 업로드(`-t upload`)는 섹터 1~6만 지우므로 부트로더는 남는다. 반대로 이 브랜치 이전의
 앱을 구우면 섹터 0을 덮어써서 부트로더가 지워진다 (그 앱은 0x08000000용이라 그대로 동작한다).
