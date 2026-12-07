@@ -9,7 +9,7 @@
 //	ESP COMMUNICATION CONSTANTS
 /*******************************************/
 // Buffer sizes
-#define ESP_RX_DATA_BUF_SIZE		32		// Receive data buffer size
+#define ESP_RX_DATA_BUF_SIZE		132		// Receive data buffer size: ctrlFwData offset(4) + 128 B
 #define ESP_SENSING_DATA_BUF_SIZE	96		// Sensing data buffer size
 #define ESP_TX_FMT_BUF_SIZE			96		// Transmission format buffer size
 #define ESP_TX_TO_RX_BUF_SIZE		64		// Transmit to RX buffer size

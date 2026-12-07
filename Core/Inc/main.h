@@ -57,6 +57,8 @@ void Error_Handler(void);
 /* USER CODE BEGIN EFP */
 void v_RTC_Write_BKUP(uint32_t u32_wr);
 uint32_t u32_RTC_Read_BKUP();
+void v_RTC_Write_BKUP_Idx(uint32_t u32_idx, uint32_t u32_wr);
+uint32_t u32_RTC_Read_BKUP_Idx(uint32_t u32_idx);
 void SystemClock_Config(void);
 void v_WakeUp_Clock_Config();
 /* USER CODE END EFP */

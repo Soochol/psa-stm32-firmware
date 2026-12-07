@@ -47,6 +47,7 @@
 #include "sam_m10q_platform.h"	//GPS
 #include "gps_test.h"			//GPS Test
 #include "comm_esp.h"
+#include "fw_update.h"
 #include "SEGGER_RTT.h"
 /* USER CODE END Includes */
 
@@ -331,6 +332,7 @@ int main(void)
   //	platform	//
   v_MP3_Init();
   v_Uart_Init();
+  v_FwUpdate_Init();   // after MX_RTC_Init: reads the bootloader's result
 #if MODE_IMU_USED
   v_IMU_Init();
 #endif
@@ -1852,6 +1854,16 @@ void v_RTC_Write_BKUP(uint32_t u32_wr){
 
 uint32_t u32_RTC_Read_BKUP(){
 	return HAL_RTCEx_BKUPRead(&hrtc, 0);
+}
+
+// Any BKUP register by index. 30 and 31 are the update handshake with the
+// bootloader (Shared/fw_image.h, User/Edit/src/fw_update.c); keep off them.
+void v_RTC_Write_BKUP_Idx(uint32_t u32_idx, uint32_t u32_wr){
+	HAL_RTCEx_BKUPWrite(&hrtc, u32_idx, u32_wr);
+}
+
+uint32_t u32_RTC_Read_BKUP_Idx(uint32_t u32_idx){
+	return HAL_RTCEx_BKUPRead(&hrtc, u32_idx);
 }
 
 void v_WakeUp_Clock_Config(){
