@@ -75,6 +75,8 @@ bool b_FwImg_Vectors_Valid(uint32_t u32_sp, uint32_t u32_reset);
 #define FWIMG_BKP_REQ_MAGIC     0x55504454UL          // "TDPU": apply STMFW.BIN
 #define FWIMG_BKP_RES_IDX       30U                   // bootloader -> application
 #define FWIMG_BKP_RES_TAG       0xB0070000UL          // | fwimg_result_t; read once and cleared
+#define FWIMG_BKP_FAULT_IDX     29U                   // bootloader -> itself, across one reset
+#define FWIMG_BKP_FAULT_MAGIC   0x544C4146UL          // "FALT": reading the application faulted
 
 // Outcome of the last update attempt, reported by the application (reqFwStatus).
 typedef enum {

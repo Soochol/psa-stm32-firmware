@@ -1,6 +1,6 @@
 // PSA1.0 STM32 bootloader. Sector 0; the application starts at FWIMG_APP_BASE.
 //
-// Ordinary boot touches nothing but the RTC backup register that carries the
+// Ordinary boot touches nothing but the RTC backup registers that carry the
 // update request: no clocks, no HAL, no interrupts, so the application starts
 // from the same state it would have had without a bootloader. Only when the
 // application asked for an update (or is missing) does this bring up the SD
@@ -14,7 +14,9 @@ static uint32_t u32_bkp_read(uint32_t idx){
 	return (&RTC->BKP0R)[idx];
 }
 
-static void v_bkp_write(uint32_t idx, uint32_t val){
+volatile bool b_bootProbing;
+
+void v_Boot_Bkp_Write(uint32_t idx, uint32_t val){
 	SET_BIT(PWR->CR1, PWR_CR1_DBP);
 	while(!READ_BIT(PWR->CR1, PWR_CR1_DBP)){}
 	(&RTC->BKP0R)[idx] = val;
@@ -65,16 +67,29 @@ static bool b_clocks(void){
 }
 
 int main(void){
+	// RTCAPBEN is 1 out of reset (RM0468) and the application relies on that:
+	// its RTC init never sets it. Set for certainty, never cleared.
 	SET_BIT(RCC->APB4ENR, RCC_APB4ENR_RTCAPBEN);
 	(void)READ_BIT(RCC->APB4ENR, RCC_APB4ENR_RTCAPBEN);
 
-	const volatile uint32_t* app = (const volatile uint32_t*)FWIMG_APP_BASE;
-	uint32_t sp = app[0], pc = app[1];
 	bool requested = u32_bkp_read(FWIMG_BKP_REQ_IDX) == FWIMG_BKP_REQ_MAGIC;
-	bool app_ok = b_FwImg_Vectors_Valid(sp, pc);
+	uint32_t sp = 0, pc = 0;
+	bool app_ok = false;
+	if(u32_bkp_read(FWIMG_BKP_FAULT_IDX) == FWIMG_BKP_FAULT_MAGIC){
+		// The last read of the application faulted. Once only: after a wired
+		// reflash the next boot reads it again and runs it.
+		v_Boot_Bkp_Write(FWIMG_BKP_FAULT_IDX, 0);
+	}
+	else{
+		const volatile uint32_t* app = (const volatile uint32_t*)FWIMG_APP_BASE;
+		b_bootProbing = true;
+		sp = app[0];
+		pc = app[1];
+		b_bootProbing = false;
+		app_ok = b_FwImg_Vectors_Valid(sp, pc);
+	}
 
 	if(!requested && app_ok){
-		CLEAR_BIT(RCC->APB4ENR, RCC_APB4ENR_RTCAPBEN);
 		v_jump(sp, pc);
 	}
 
@@ -84,16 +99,16 @@ int main(void){
 	HAL_Init();
 	v_safe_outputs();
 	bool erased = false;
-	fwimg_result_t res = b_clocks() ? e_Boot_Update(&erased) : FWIMG_RES_NO_CARD;
+	fwimg_result_t res = b_clocks() ? e_Boot_Update(app_ok, &erased) : FWIMG_RES_NO_CARD;
 	bool done = res == FWIMG_RES_APPLIED || res == FWIMG_RES_CURRENT;
 
-	v_bkp_write(FWIMG_BKP_RES_IDX, FWIMG_BKP_RES_TAG | (uint32_t)res);
+	v_Boot_Bkp_Write(FWIMG_BKP_RES_IDX, FWIMG_BKP_RES_TAG | (uint32_t)res);
 	// The request stays only while the application is half written, so the
 	// next reset finishes the job instead of jumping into it. A failure that
 	// erased nothing (no card, bad file) is reported and the old application
 	// runs as before.
 	if(done || !erased){
-		v_bkp_write(FWIMG_BKP_REQ_IDX, 0);
+		v_Boot_Bkp_Write(FWIMG_BKP_REQ_IDX, 0);
 	}
 	if(!done && (erased || !app_ok)){
 		HAL_Delay(1000);	// nothing to run: retry at a walking pace, not a spin
@@ -105,8 +120,16 @@ void SysTick_Handler(void){
 	HAL_IncTick();
 }
 
-// A fault here would otherwise park in Default_Handler with the heater pins
-// already low but nothing else happening; a reset retries from the top.
+// A fault here would otherwise park in Default_Handler; a reset retries from
+// the top. A fault while reading the application is an ECC error in a flash
+// word an update left half written: say so for the next boot (b_bootProbing).
 void HardFault_Handler(void){
+	if(b_bootProbing){
+		v_Boot_Bkp_Write(FWIMG_BKP_FAULT_IDX, FWIMG_BKP_FAULT_MAGIC);
+	}
 	NVIC_SystemReset();
+}
+
+void NMI_Handler(void){
+	HardFault_Handler();
 }

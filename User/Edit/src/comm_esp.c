@@ -254,7 +254,11 @@ void v_ESP_Handler(){
 	// spin, and it cannot process more than the ring held on entry -- new bytes
 	// arrive every ~87 us at 115200, far slower than the loop iterates. It also
 	// bounds the replies this can emit: the smallest frame is 6 B, so a full
-	// 512 B ring is at most 85 commands of <= 13 B ACK each, inside the 2 KB TX ring.
+	// 512 B ring is at most 85 commands. Their ACKs fit the 2 KB TX ring only
+	// because ESP32 waits for each reply before the next request (the largest,
+	// reqLogFiles, is 92 B); a burst of that many requests would overflow it
+	// and b_ESP_Transmit would drop the excess. The 512 B ring is there for
+	// ctrlFwData frames, of which ESP32 keeps at most two in flight.
 	for(uint16_t i = 0; i < ESP_RX_ARR_SIZE; i++){
 		if(!b_ESP_RxHandler()){
 			break;

@@ -4,9 +4,10 @@
 //  1. the whole file is hashed and must match its header before anything is
 //     erased, so a bad card or a bad file never costs the running application;
 //  2. the application is erased and programmed from byte FWIMG_VECTOR_SPAN on;
-//  3. the vector table goes in last. Until then the first words read as erased
-//     flash, which b_FwImg_Vectors_Valid() refuses, and the request in the RTC
-//     backup register is still set, so the next reset starts over;
+//  3. the vector table goes in last, and within it the flash word holding the
+//     initial SP and reset handler. Until then those read as erased flash,
+//     which b_FwImg_Vectors_Valid() refuses, and the request in the RTC backup
+//     register is still set, so the next reset starts over;
 //  4. the flash is hashed and compared with the header.
 #include <string.h>
 #include "boot.h"
@@ -36,7 +37,9 @@ static bool b_file_sha(uint32_t u32_size, uint8_t out[32]){
 static void v_flash_sha(uint32_t u32_size, uint8_t out[32]){
 	sha256_ctx_t c;
 	v_Sha256_Init(&c);
+	b_bootProbing = true;
 	v_Sha256_Update(&c, (const void*)FWIMG_APP_BASE, u32_size);
+	b_bootProbing = false;
 	v_Sha256_Final(&c, out);
 }
 
@@ -71,7 +74,7 @@ static bool b_program(uint32_t u32_from, uint32_t u32_to){
 	return true;
 }
 
-fwimg_result_t e_Boot_Update(bool* pb_erased){
+fwimg_result_t e_Boot_Update(bool b_app_ok, bool* pb_erased){
 	static fw_image_hdr_t hdr;
 	uint8_t sha[32];
 	*pb_erased = false;
@@ -89,19 +92,24 @@ fwimg_result_t e_Boot_Update(bool* pb_erased){
 	// Already there: a power cut between the last flash word and clearing the
 	// request lands here. Only hashed when the vector table is in place, since
 	// that is written last and so marks a fully programmed application.
-	const uint32_t* app = (const uint32_t*)FWIMG_APP_BASE;
-	if(b_FwImg_Vectors_Valid(app[0], app[1])){
+	if(b_app_ok){
 		v_flash_sha(hdr.app_size, sha);
 		if(memcmp(sha, hdr.sha256, 32) == 0) return FWIMG_RES_CURRENT;
 	}
 
 	fwimg_result_t res;
 	HAL_FLASH_Unlock();
+	// A corrected ECC error from reading a half-written word (SNECCERR) is in
+	// FLASH_FLAG_ALL_ERRORS_BANK1, and HAL_FLASHEx_Erase refuses to start while
+	// any of those is set.
+	__HAL_FLASH_CLEAR_FLAG_BANK1(FLASH_FLAG_ALL_ERRORS_BANK1);
 	*pb_erased = true;
 	if(!b_erase(hdr.app_size)){
 		res = FWIMG_RES_ERASE_FAIL;
 	}
-	else if(!b_program(FWIMG_VECTOR_SPAN, hdr.app_size) || !b_program(0, FWIMG_VECTOR_SPAN)){
+	else if(!b_program(FWIMG_VECTOR_SPAN, hdr.app_size) ||
+	        !b_program(FWIMG_FLASH_WORD, FWIMG_VECTOR_SPAN) ||
+	        !b_program(0, FWIMG_FLASH_WORD)){		// initial SP and reset handler: last
 		res = FWIMG_RES_PROGRAM_FAIL;
 	}
 	else{
