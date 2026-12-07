@@ -3,7 +3,11 @@ mp3_to_c.py - MP3 파일들을 C 배열(Flash 내장용)로 변환
 
 사용법: python3 build-tools/mp3_to_c.py
 
-입력:  세팅_음성파일_24k/*.mp3  (01.mp3 ~ 34.mp3)
+입력:  세팅_음성파일_32k/*.mp3  (01.mp3 ~ 34.mp3)
+       24 kHz 모노 32 kbps CBR, 태그 없음. 원본(세팅_음성파일(KOR), 128 kbps)에서 만든다:
+       ffmpeg -i 원본.mp3 -map_metadata -1 -id3v2_version 0 -write_xing 0 \
+              -ac 1 -ar 24000 -c:a libmp3lame -b:a 32k NN.mp3
+       (48 kbps → 32 kbps: 음성 699 KB → 454 KB. 부트로더 자리를 위해 앱을 768 KB 아래로)
 출력:  MINIMP3/flash_audio/src/mp3_flash_data.c
        MINIMP3/flash_audio/inc/mp3_flash_data.h
 """
@@ -14,7 +18,7 @@ import sys
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.dirname(SCRIPT_DIR)
 
-MP3_DIR = os.path.join(PROJECT_DIR, "세팅_음성파일_48k")
+MP3_DIR = os.path.join(PROJECT_DIR, "세팅_음성파일_32k")
 OUT_C   = os.path.join(PROJECT_DIR, "MINIMP3", "flash_audio", "src", "mp3_flash_data.c")
 OUT_H   = os.path.join(PROJECT_DIR, "MINIMP3", "flash_audio", "inc", "mp3_flash_data.h")
 
