@@ -11,6 +11,7 @@
 #include "sd.h"
 #include "flash_cfg.h"
 #include "version.h"
+#include "fw_update.h"
 
 
 //STX	| LEN	| DIR	| CMD	| DATA	| CHK	| ETX
@@ -61,6 +62,7 @@ typedef enum {
 	ESP_CMD_REQ_LOG_READ		=0x44,	//SD logging spec 6.4
 	ESP_CMD_REQ_LOG_FILES		=0x45,	//SD logging spec 6.3
 	ESP_CMD_REQ_DEVICE_VERSION	=0x46,	//SPEC_PROPOSAL_reqDeviceVersion
+	ESP_CMD_REQ_FW_STATUS		=0x47,	//docs/STM32_Bootloader.md
 	//CONTROL
 	ESP_CMD_CTRL_RST			=0x50,
 	ESP_CMD_CTRL_MODE			=0x51,	//add
@@ -70,6 +72,11 @@ typedef enum {
 	ESP_CMD_CTRL_COOLFAN_ON		=0x55,
 	ESP_CMD_CTRL_LOG_EN			=0x56,	//SD logging spec 6.6
 	ESP_CMD_CTRL_LOG_DEL		=0x57,	//SD logging spec 6.8
+	ESP_CMD_CTRL_FW_BEGIN		=0x58,	//docs/STM32_Bootloader.md
+	ESP_CMD_CTRL_FW_DATA		=0x59,
+	ESP_CMD_CTRL_FW_END			=0x5A,
+	ESP_CMD_CTRL_FW_APPLY		=0x5B,
+	ESP_CMD_CTRL_FW_ABORT		=0x5C,
 	//STATUS
 	ESP_CMD_STAT=0x70,
 	ESP_CMD_STAT_LOG_CHUNK=0x71,	//SD logging spec 6.5
@@ -116,7 +123,9 @@ typedef enum {
 
 
 
-#define ESP_RX_ARR_SIZE		(128)
+// Holds three of the largest frames (ctrlFwData, 6 + 132 B), so the ESP32 may
+// keep one in flight behind the one being written to the card. Power of two.
+#define ESP_RX_ARR_SIZE		(512)
 
 // How often the receive-path damage counters may be logged.
 #define ESP_RX_HEALTH_ITV	(1000)
@@ -245,7 +254,11 @@ void v_ESP_Handler(){
 	// spin, and it cannot process more than the ring held on entry -- new bytes
 	// arrive every ~87 us at 115200, far slower than the loop iterates. It also
 	// bounds the replies this can emit: the smallest frame is 6 B, so a full
-	// ring is at most 21 commands, well inside the 2 KB TX ring.
+	// 512 B ring is at most 85 commands. Their ACKs fit the 2 KB TX ring only
+	// because ESP32 waits for each reply before the next request (the largest,
+	// reqLogFiles, is 92 B); a burst of that many requests would overflow it
+	// and b_ESP_Transmit would drop the excess. The 512 B ring is there for
+	// ctrlFwData frames, of which ESP32 keeps at most two in flight.
 	for(uint16_t i = 0; i < ESP_RX_ARR_SIZE; i++){
 		if(!b_ESP_RxHandler()){
 			break;
@@ -253,6 +266,7 @@ void v_ESP_Handler(){
 	}
 	v_ESP_PowerHandler();
 	v_ESP_RxHealth_Handler();
+	v_FwUpdate_Handler();
 	if(power_active) return; // no background backfill/log traffic in OFF
 	v_ESP_LogError_Handler();
 	v_ESP_Backfill_Handler();
@@ -526,8 +540,10 @@ static bool b_ESP_RxHandler(){
 	// accept any LEN up to the ring mask (127). A garbage LEN of 0x7F then asked
 	// for 129 bytes in a 128 B ring, which can never arrive; len is static, so
 	// the parser refused to look at anything else ever again while the ISR kept
-	// filling -- and silently overwriting -- the ring. Any LEN above 0x24 stalls
-	// it for as long as that many bytes take to arrive. ESP32 report #70.
+	// filling -- and silently overwriting -- the ring. Any LEN above the bound
+	// stalls it for as long as that many bytes take to arrive. ESP32 report #70.
+	// The bound grew from 0x24 to 0x88 with ctrlFwData; a garbage LEN now holds
+	// the parser for at most ~12 ms of traffic, and the ring is 512 B.
 	len = p_arr[out];
 	if(len < ESP_FMT_LEN_MIN || len > (ESP_FMT_LEN_MIN + ESP_RX_DATA_BUF_SIZE)){
 		v_ESP_RxDrop(1);
@@ -924,6 +940,10 @@ static void v_ESP_ReqProc(uint8_t u8_cmd, uint8_t* pu8_data, uint8_t u8_len){
 		strncpy((char*)&data[len], STM_FW_VERSION, 16);
 		len += 16;
 		break;
+	case ESP_CMD_REQ_FW_STATUS:
+		v_FwUpdate_Status(&data[len]);
+		len += FWUP_STATUS_LEN;
+		break;
 	}
 	//ack
 	b_ESP_Transmit(ESP_DIR_ACK, u8_cmd, data, len);
@@ -1026,6 +1046,32 @@ static void v_ESP_CtrlProc(uint8_t u8_cmd, uint8_t* pu8_data, uint8_t u8_len){
 		}
 		b_ESP_Transmit(ESP_DIR_ACK, u8_cmd, &u8_res, 1);
 		return;						// ACK already sent, with the result in it
+	}
+	// Firmware update (docs/STM32_Bootloader.md). Every ACK carries the
+	// result; data and end add the offset the receiver has reached, big endian.
+	case ESP_CMD_CTRL_FW_BEGIN:
+	case ESP_CMD_CTRL_FW_APPLY:
+	case ESP_CMD_CTRL_FW_ABORT:
+	{
+		uint8_t u8_res = (u8_cmd == ESP_CMD_CTRL_FW_BEGIN) ? u8_FwUpdate_Begin(pu8_data, u8_len)
+		               : (u8_cmd == ESP_CMD_CTRL_FW_APPLY) ? u8_FwUpdate_Apply()
+		               :                                     u8_FwUpdate_Abort();
+		b_ESP_Transmit(ESP_DIR_ACK, u8_cmd, &u8_res, 1);
+		return;
+	}
+	case ESP_CMD_CTRL_FW_DATA:
+	case ESP_CMD_CTRL_FW_END:
+	{
+		uint32_t u32_next = 0;
+		uint8_t ack[5];
+		ack[0] = (u8_cmd == ESP_CMD_CTRL_FW_DATA) ? u8_FwUpdate_Data(pu8_data, u8_len, &u32_next)
+		                                          : u8_FwUpdate_End(&u32_next);
+		ack[1] = (uint8_t)(u32_next >> 24);
+		ack[2] = (uint8_t)(u32_next >> 16);
+		ack[3] = (uint8_t)(u32_next >> 8);
+		ack[4] = (uint8_t)u32_next;
+		b_ESP_Transmit(ESP_DIR_ACK, u8_cmd, ack, sizeof(ack));
+		return;
 	}
 	}
 	//ack

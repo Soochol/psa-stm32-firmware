@@ -50,6 +50,7 @@ source_dirs = [
     "User/Edit/src",
     "User/Lib/src",
     "RTT/src",
+    "Shared",
 ]
 
 if mode_imu_used:
