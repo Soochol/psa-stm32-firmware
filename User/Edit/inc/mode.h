@@ -3,10 +3,12 @@
 
 #include "lib_def.h"
 #include "sensor_only.h"
+#include "psu.h"
 
 //Module Enabled
 #define MODE_IMU_USED		1	//IMU
 #define MODE_FSR_USED		1	//FSR
+#define MODE_RIGHT_USED		(!PSA_PSU)	//Right IMU/FSR board (0: left only, right never touched on I2C2)
 #define HEAT_PAD_USED		0	//Heat-pad
 
 #define TEST_MODE_ONLY		0	//Booting - only test

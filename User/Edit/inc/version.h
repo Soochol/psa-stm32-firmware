@@ -11,18 +11,23 @@
 // the spec for "unknown" -- so this string must never be empty.
 #include "sensor_only.h"
 #include "fast_sensors.h"
+#include "psu.h"
 
 #define STM_FW_BASE_VERSION	"1.0.1-dev"
 
 // The sensor-only image is told apart on the wire by a -so suffix, matching
 // the ESP32 sensor-only build (E:1.0.0-so). The fast sensing image carries -fs
-// so the PC can tell ToF/IR update faster than the 10 Hz STAT stream.
-#if PSA_SENSOR_ONLY && PSA_FAST_SENSORS
-#error "PSA_SENSOR_ONLY and PSA_FAST_SENSORS are exclusive"
+// so the PC can tell ToF/IR update faster than the 10 Hz STAT stream. The PSU
+// image (left IMU/FSR only) carries -psu so its all-zero right fields are not
+// mistaken for a failed right board.
+#if (PSA_SENSOR_ONLY + PSA_FAST_SENSORS + PSA_PSU) > 1
+#error "PSA_SENSOR_ONLY, PSA_FAST_SENSORS and PSA_PSU are exclusive"
 #elif PSA_SENSOR_ONLY
 #define STM_FW_VERSION		STM_FW_BASE_VERSION "-so"
 #elif PSA_FAST_SENSORS
 #define STM_FW_VERSION		STM_FW_BASE_VERSION "-fs"
+#elif PSA_PSU
+#define STM_FW_VERSION		STM_FW_BASE_VERSION "-psu"
 #else
 #define STM_FW_VERSION		STM_FW_BASE_VERSION
 #endif

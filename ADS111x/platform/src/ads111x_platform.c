@@ -194,13 +194,14 @@ e_COMM_STAT_t e_FSR_Ready(){
 					return false;
 				}
 			}
-			if(i_FSR_Write(ADDR_FSR_RIGHT, ADS111X_REG_CONFIG, arr, 2) == COMM_STAT_OK){
-				mask = 0;
-				e_fsr_config = COMM_STAT_DONE;
-			}
-			else{
+#if MODE_RIGHT_USED
+			if(i_FSR_Write(ADDR_FSR_RIGHT, ADS111X_REG_CONFIG, arr, 2) != COMM_STAT_OK){
 				timItv = 10;
+				return e_fsr_config;
 			}
+#endif
+			mask = 0;
+			e_fsr_config = COMM_STAT_DONE;
 		}
 	}
 	return e_fsr_config;
@@ -226,15 +227,15 @@ void v_FSR_Data_Handler(){
 				return;
 			}
 		}
-		if(i_FSR_Read(ADDR_FSR_RIGHT, ADS111X_REG_CONVERT, 2) == COMM_STAT_OK){
-			mask  = 0;
-			timItv = 100;
-			if(u8_fsr_i2c2_retry_cnt) u8_fsr_i2c2_retry_cnt = 0;
-		}
-		else{
+#if MODE_RIGHT_USED
+		if(i_FSR_Read(ADDR_FSR_RIGHT, ADS111X_REG_CONVERT, 2) != COMM_STAT_OK){
 			timItv = 10;
 			return;
 		}
+#endif
+		mask  = 0;
+		timItv = 100;
+		if(u8_fsr_i2c2_retry_cnt) u8_fsr_i2c2_retry_cnt = 0;
 	}
 	//v_FSR_Convert_Handler();
 }
