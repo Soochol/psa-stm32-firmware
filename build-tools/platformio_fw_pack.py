@@ -27,6 +27,8 @@ def _version():
         return base + "-so"
     if "PSA_FAST_SENSORS=1" in flags:
         return base + "-fs"
+    if "PSA_PSU=1" in flags:
+        return base + "-psu"
     return base
 
 

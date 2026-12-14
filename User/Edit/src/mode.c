@@ -1481,12 +1481,20 @@ static void v_Mode_Booting(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 				if(!b_imu_probed){
 					extern I2C_HandleTypeDef hi2c2;
 					int ret_L = i_I2C_ProbeDevice(&hi2c2, 2, ADDR_IMU_LEFT, "IMU_LEFT");
+#if MODE_RIGHT_USED
 					int ret_R = i_I2C_ProbeDevice(&hi2c2, 2, ADDR_IMU_RIGHT, "IMU_RIGHT");
+#else
+					int ret_R = 1;	// right board not fitted: counts as NACK
+#endif
 
-					// If both IMU sensors NACK, skip initialization to avoid timeout
+					// If every fitted IMU NACKs, skip initialization to avoid timeout
 					if(ret_L != 0 && ret_R != 0){
-						imu_probe_result = 1;  // Both NACK
+						imu_probe_result = 1;  // All fitted NACK
+#if MODE_RIGHT_USED
 						LOG_WARN("MODE", "Both IMU sensors NACK - IMU disabled for this session");
+#else
+						LOG_WARN("MODE", "Left IMU NACK - IMU disabled for this session");
+#endif
 						ready_mask |= modeCONFIG_IMU;  // Skip init, continue boot
 					}
 					else{
@@ -1515,7 +1523,9 @@ static void v_Mode_Booting(e_modeID_t e_id, x_modeWORK_t* px_work, x_modePUB_t* 
 					if(!b_fsr_probed){
 						extern I2C_HandleTypeDef hi2c2;
 						i_I2C_ProbeDevice(&hi2c2, 2, ADDR_FSR_LEFT, "FSR_LEFT");
+#if MODE_RIGHT_USED
 						i_I2C_ProbeDevice(&hi2c2, 2, ADDR_FSR_RIGHT, "FSR_RIGHT");
+#endif
 						b_fsr_probed = true;
 					}
 

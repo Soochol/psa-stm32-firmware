@@ -35,8 +35,12 @@ typedef enum {
 
 
 
-#define IMU_LEFT_ACTIVE		1
-#define IMU_RIGHT_ACTIVE	1
+// v_IMU_Handler's read cycle is complete when every fitted side has been read.
+#if MODE_RIGHT_USED
+#define IMU_CYCLE_DONE		0x83	// start bit + LEFT + RIGHT
+#else
+#define IMU_CYCLE_DONE		0x81	// start bit + LEFT
+#endif
 #define IMU_FIFO_ACTIVE		0
 #define IMU_RETRY_ID		0
 
@@ -1800,12 +1804,16 @@ e_COMM_STAT_t e_IMU_Ready(){
 					}
 				}
 				else if(!(interface & 0x02)){
+#if MODE_RIGHT_USED
 					if(e_imu_evt_R != COMM_STAT_BUSY){
 						if(e_IMU_Config_INTF(&init, ADDR_IMU_RIGHT) == IMU_RET_DONE){
 							init = true;
 							interface |= 0x02;
 						}
 					}
+#else
+					interface |= 0x02;
+#endif
 				}
 				else{
 					mask = 1;
@@ -1825,14 +1833,15 @@ e_COMM_STAT_t e_IMU_Ready(){
 			}
 			//RIGHT
 			if(mask == 2){
-				if(b_IMU_Config(&init, ADDR_IMU_RIGHT, &imu_id_right) == true){
-					mask = 0;
-					e_imu_config = COMM_STAT_DONE;
-					b_imu_available = true;
-				}
-				else{
+#if MODE_RIGHT_USED
+				if(b_IMU_Config(&init, ADDR_IMU_RIGHT, &imu_id_right) != true){
 					timItv = 10;
+					return e_imu_config;
 				}
+#endif
+				mask = 0;
+				e_imu_config = COMM_STAT_DONE;
+				b_imu_available = true;
 			}
 		}
 	}
@@ -1944,6 +1953,7 @@ void v_IMU_Handler(){
 				timItv += 5;
 			}
 		}
+#if MODE_RIGHT_USED
 		//RIGHT
 		if(mask & 0x01 && !(mask & 0x02) && e_imu_evt_R != COMM_STAT_BUSY){
 			if(e_IMU_Read_DATA_EVT(&init_R, ADDR_IMU_RIGHT, u8_arr_right, u8_rd_R, &imu_evt_right) == IMU_RET_DONE){
@@ -1961,7 +1971,8 @@ void v_IMU_Handler(){
 				timItv += 5;
 			}
 		}
-		if(mask == 0x83){
+#endif
+		if(mask == IMU_CYCLE_DONE){
 			// Successful read cycle — reset recovery counter
 			if(u8_imu_i2c2_retry_cnt) u8_imu_i2c2_retry_cnt = 0;
 			if(imu_evt_left){
