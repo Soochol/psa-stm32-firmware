@@ -5,7 +5,7 @@ Measurement-only build for the performance tests (RD-W3, RD-W4, MS-03, PB-04). C
 (BLE 0xE3) is ESP32-side. All times are HAL ticks (`u32_Tim_1msGet()`, ms), big-endian
 on the wire.
 
-Build: `pio run -e stm32_perf` (extends `stm32_debug`, adds `-DPSA_PERF_PROBE=1`). PSU: `pio run -e stm32_psu_perf` (`stm32_psu` + perf, pairs with ESP32 `esp32_psu_perf`).
+Build: `pio run -e stm32_perf` (extends `stm32_debug`, adds `-DPSA_PERF_PROBE=1`). PSU: `pio run -e stm32_psu_perf` (`stm32_psu` + perf, pairs with ESP32 `esp32_psu_perf`), or `stm32_psu_fast_perf` for fast ToF/IR sensing (reports `-psu-fs`).
 `PSA_PERF_PROBE` defaults to 0 in `User/Edit/inc/perf_probe.h`; with 0 every probe line
 compiles away (`stm32_debug` firmware.bin is byte-identical to before the change).
 

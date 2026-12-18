@@ -25,6 +25,8 @@ def _version():
     flags = " ".join(str(f) for f in env.get("BUILD_FLAGS", []))
     if "PSA_SENSOR_ONLY=1" in flags:
         return base + "-so"
+    if "PSA_PSU=1" in flags and "PSA_FAST_SENSORS=1" in flags:
+        return base + "-psu-fs"
     if "PSA_FAST_SENSORS=1" in flags:
         return base + "-fs"
     if "PSA_PSU=1" in flags:
