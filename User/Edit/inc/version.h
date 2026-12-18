@@ -19,11 +19,14 @@
 // the ESP32 sensor-only build (E:1.0.0-so). The fast sensing image carries -fs
 // so the PC can tell ToF/IR update faster than the 10 Hz STAT stream. The PSU
 // image (left IMU/FSR only) carries -psu so its all-zero right fields are not
-// mistaken for a failed right board.
-#if (PSA_SENSOR_ONLY + PSA_FAST_SENSORS + PSA_PSU) > 1
-#error "PSA_SENSOR_ONLY, PSA_FAST_SENSORS and PSA_PSU are exclusive"
+// mistaken for a failed right board. PSU and fast sensing combine as -psu-fs:
+// -fs stays last because the PC detects the fast build by the version ending.
+#if PSA_SENSOR_ONLY && (PSA_FAST_SENSORS || PSA_PSU)
+#error "PSA_SENSOR_ONLY excludes PSA_FAST_SENSORS and PSA_PSU"
 #elif PSA_SENSOR_ONLY
 #define STM_FW_VERSION		STM_FW_BASE_VERSION "-so"
+#elif PSA_PSU && PSA_FAST_SENSORS
+#define STM_FW_VERSION		STM_FW_BASE_VERSION "-psu-fs"
 #elif PSA_FAST_SENSORS
 #define STM_FW_VERSION		STM_FW_BASE_VERSION "-fs"
 #elif PSA_PSU
